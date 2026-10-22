@@ -1,0 +1,37 @@
+name: Windows build and real-capture validation
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build locked dependencies
+        run: dotnet build HeapTrail.slnx -c Release -p:RestoreLockedMode=true
+      - name: Core tests
+        run: dotnet run --project tests/HeapTrail.Tests -c Release --no-build
+      - name: Install fixture collector
+        run: dotnet tool install dotnet-gcdump --tool-path artifacts/tools --version 10.0.750501
+      - name: Collect own fixture and verify leak/fix
+        run: python scripts/integration.py --gcdump artifacts/tools/dotnet-gcdump.exe
+      - name: Package and smoke test portable app
+        run: python scripts/package.py
+      - name: Upload preview package
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeapTrail-win-x64
+          path: artifacts/release/*
+          if-no-files-found: error
+

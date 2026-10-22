@@ -1,0 +1,83 @@
+# HeapTrail for .NET
+
+**Follow the memory.** A free, open-source Windows desktop workbench for comparing .NET GC snapshots and investigating what keeps objects reachable.
+
+[Download the Windows x64 preview](https://github.com/SeanShaffer88/HeapTrail/releases) · [How analysis works](docs/architecture.md) · [Validation and limits](docs/validation.md)
+
+No account, subscription, cloud service, telemetry, or paid tier. MIT licensed.
+
+## Start here
+
+Download the ZIP from Releases, extract the whole folder, and launch **HeapTrail.exe**. The portable Windows x64 package includes its .NET runtime. It does not need administrator privileges or installation. This early preview is unsigned.
+
+Choose **Explore a demo** to learn the workflow without collecting a snapshot. The demo is explicitly labeled synthetic.
+
+1. Open a baseline `.gcdump` and a current `.gcdump` collected after repeating a suspected action.
+2. Search for a type, filter to growth, and sort count or byte deltas.
+3. Select a type and a current instance. Follow a shortest observed path from GC roots, or inspect incoming and outgoing references. Double-click a reference to follow it; **Back** retraces your steps.
+4. Record your hypothesis in Notes. Save an investigation to reopen the same pair, or export a local HTML report with the details you choose.
+5. Apply a fix in your application and compare a fresh capture under similar conditions.
+
+![HeapTrail's synthetic demonstration](docs/preview.png)
+
+## What this preview does
+
+- Compares object counts and **shallow bytes** by captured type name and module file name.
+- Shows new, growing, decreasing, unchanged and absent types.
+- Indexes reverse references and finds one shortest observed root path, including cycles and shared objects.
+- Saves notes, selected type/module and SHA-256-verified references to the original snapshots in `.htsession` files. Keep the snapshots alongside your session; they are referenced, not embedded.
+- Exports a standalone HTML report with separate choices for names, notes and the selected path. It adds no snapshot file paths, object addresses or field values. Included names and notes may still disclose private details.
+- Reads snapshots in a separate, cancelable worker. Analysis and reports stay on your machine.
+
+## Collecting snapshots
+
+HeapTrail reads files; it does not attach to your process. Install [Microsoft's dotnet-gcdump tool](https://learn.microsoft.com/dotnet/core/diagnostics/dotnet-gcdump) using a supported .NET SDK:
+
+```powershell
+dotnet tool install --global dotnet-gcdump
+dotnet-gcdump ps
+dotnet-gcdump collect -p <process-id> -o baseline.gcdump
+# Repeat the suspected action in your application.
+dotnet-gcdump collect -p <process-id> -o current.gcdump
+```
+
+Collection triggers a full GC and can pause the target; use an appropriate development/test process. Warm up the application and keep workload and collection conditions comparable. An initialized cache, workload variation or GC timing can change the totals without a leak.
+
+## Scope and limits
+
+This is a **snapshot investigation preview**, not a complete profiler. Growth alone does not prove a leak. Root paths describe reachability in the captured graph, not exclusive retained size. Edge field names, reliable reference-strength classification, allocation call stacks, object field values and cross-snapshot object identity matching are not provided. Some upstream root labels contain static-field names; those are preserved as labels, not inferred edge metadata.
+
+Only `.gcdump` input is supported; native heaps, crash dumps and Java/JavaScript snapshots are outside this release. The Windows x64 package was tested with .NET 10 x64 captures. Older runtime captures, ARM64, x86 and very large heaps have not been validated. No compatibility claim is made for every file another tool calls `.gcdump`.
+
+Preview bounds: 256 MiB input, 2 million graph nodes, 20 million edges; the desktop reader is stopped after 3 minutes or observed private memory above 2 GiB. These are rejection limits, not a promise that every graph within them will fit available memory. The UI holds both indexed graphs. It shows the first 200 instances/references and up to 500 path nodes; reports show up to 5,000 type rows. Limits are disclosed in context. Sampled input is flagged and reported as raw graph observations, never silently extrapolated to a full heap.
+
+## Build and test
+
+Windows with the .NET 10 SDK (pinned in `global.json`); Python 3 is needed for the integration and packaging scripts.
+
+```powershell
+dotnet build HeapTrail.slnx -c Release -p:RestoreLockedMode=true
+dotnet run --project tests/HeapTrail.Tests -c Release --no-build
+dotnet run --project src/HeapTrail.App -c Release --no-build -- --demo
+
+dotnet tool install dotnet-gcdump --tool-path artifacts/tools --version 10.0.750501
+python scripts/integration.py --gcdump artifacts/tools/dotnet-gcdump.exe
+python scripts/package.py
+```
+
+The integration script collects **only its own fixture process**. It verifies a static-event leak growing from 1 to 25 objects, returning to 1 after a fix, and a cache staying at 4 objects. It checks the reader against Microsoft's independent `dotnet-gcdump report` output. CI runs the same tests on Windows. See [validation](docs/validation.md) for the exact scope.
+
+Packages are locked. `nuget.config` maps the Microsoft monitoring reader and diagnostics client to the official public `dotnet-tools` feed; other packages come from NuGet.org. First restore/publish requires network access. Running the app does not.
+
+## Open-source foundation
+
+The reader uses [Microsoft.Diagnostics.Monitoring.EventPipe](https://github.com/dotnet/diagnostics), including its `GCHeapDump`/graph implementation, and transitively [TraceEvent/PerfView](https://github.com/microsoft/perfview). The desktop uses WPF and .NET. HeapTrail's comparison engine, reverse-reference index, UI and session/report workflow are original code.
+
+[dotnet-dumpling](https://github.com/CoreyKaylor/dotnet-dumpling) and [dotnet-heapview](https://github.com/1hub/dotnet-heapview) informed the investigation of existing tools. Their source is not bundled or copied. See [third-party notices](THIRD-PARTY-NOTICES.md) for versions and provenance.
+
+This project is unrelated to other software using the name HeapTrail, including the JVM/Android CLI. Use **HeapTrail for .NET** when referring to this project.
+
+## Contributing
+
+Bug reports with a minimal reproducer are welcome. Do not upload production heap snapshots or private reports to public issues. Prefer a small synthetic application that reproduces the graph. Keep parser changes covered by real captures and graph tests; preserve the distinction between observations and conclusions. See [CONTRIBUTING.md](CONTRIBUTING.md).
+

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../HeapTrail.Core/HeapTrail.Core.csproj" />
+    <PackageReference Include="Microsoft.Diagnostics.Monitoring.EventPipe" Version="10.0.746706" />
+  </ItemGroup>
+</Project>

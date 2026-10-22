@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+.vs/
+artifacts/
+TestResults/
+*.gcdump
+*.dmp
+*.htsession
+*.htgraph
+*.user
+*.tmp

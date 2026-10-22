@@ -1,0 +1,64 @@
+<Window x:Class="HeapTrail.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="HeapTrail for .NET" Style="{StaticResource {x:Type Window}}" Width="1460" Height="900" MinWidth="1120" MinHeight="720" WindowStartupLocation="CenterScreen" Closing="Window_Closing">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="76"/><RowDefinition Height="*"/><RowDefinition Height="42"/></Grid.RowDefinitions>
+    <Border Background="#162331" BorderBrush="#2B3D50" BorderThickness="0,0,0,1" Padding="24,14"><DockPanel>
+      <Border Width="40" Height="40" Background="#5DE0B5" CornerRadius="9" Margin="0,0,12,0" DockPanel.Dock="Left"><TextBlock Text="H" Foreground="#12342C" FontWeight="Bold" FontSize="27" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <StackPanel DockPanel.Dock="Left"><TextBlock Text="HeapTrail" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="FOR .NET  /  MEMORY INVESTIGATIONS" FontSize="10" Foreground="{StaticResource Muted}"/></StackPanel>
+      <TextBlock Text="LOCAL  ·  OFFLINE  ·  OPEN SOURCE" Foreground="#5DE0B5" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+    </DockPanel></Border>
+    <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="238"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border Background="#162331" BorderBrush="#2B3D50" BorderThickness="0,0,1,0" Padding="20"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+        <TextBlock Text="INVESTIGATION" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,18"/>
+        <TextBlock Text="01  Baseline" FontWeight="SemiBold" Margin="0,0,0,8"/>
+        <Button x:Name="BaselineButton" Content="Open baseline…" Click="LoadBefore_Click" AutomationProperties.AutomationId="LoadBaseline"/>
+        <TextBlock x:Name="BaselineLabel" Text="Before the repeated action" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,0,20"/>
+        <TextBlock Text="02  Current" FontWeight="SemiBold" Margin="0,0,0,8"/>
+        <Button x:Name="CurrentButton" Content="Open current…" Click="LoadAfter_Click" AutomationProperties.AutomationId="LoadCurrent"/>
+        <TextBlock x:Name="CurrentLabel" Text="After the repeated action" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,0,0,20"/>
+        <Separator Background="#2B3D50" Margin="0,0,0,16"/>
+        <Button x:Name="DemoButton" Content="Explore a demo" Click="Demo_Click"/>
+        <Button x:Name="OpenSessionButton" Content="Open investigation…" Click="OpenSession_Click"/>
+        <Button x:Name="SaveSessionButton" Content="Save investigation…" Click="SaveSession_Click" IsEnabled="False"/>
+        <Button x:Name="ExportButton" Content="Export HTML report…" Click="Export_Click" IsEnabled="False"/>
+        <TextBlock Text="NOTES" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,18,0,8"/>
+        <TextBox x:Name="NotesBox" MinHeight="130" MaxHeight="250" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="100000" AutomationProperties.Name="Investigation notes" TextChanged="Notes_Changed"/>
+        <TextBlock Text="Snapshots stay on your computer. Reports contain only the details you choose." Foreground="{StaticResource Muted}" FontSize="11" Margin="0,16,0,0"/>
+        <Button Content="How to capture snapshots" Click="Help_Click" Margin="0,16,0,0"/>
+      </StackPanel></ScrollViewer></Border>
+      <Grid Grid.Column="1" Margin="24,20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <StackPanel x:Name="HeroPanel"><TextBlock Text="Follow the memory." FontSize="29" FontWeight="SemiBold"/><TextBlock Text="Compare what grew. Follow what keeps it alive." Foreground="{StaticResource Muted}" Margin="0,6,0,18"/></StackPanel>
+        <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,16">
+          <Border Background="#1A2A3B" CornerRadius="8" Padding="16" Margin="0,0,8,0"><StackPanel><TextBlock Text="BASELINE · SHALLOW BYTES" Foreground="{StaticResource Muted}" FontSize="10"/><TextBlock x:Name="BeforeMetric" Text="—" FontSize="26" Margin="0,5,0,2"/><TextBlock x:Name="BeforeCount" Text="No snapshot loaded" Foreground="{StaticResource Muted}" FontSize="11"/></StackPanel></Border>
+          <Border Background="#1A2A3B" CornerRadius="8" Padding="16" Margin="0,0,8,0"><StackPanel><TextBlock Text="CURRENT · SHALLOW BYTES" Foreground="{StaticResource Muted}" FontSize="10"/><TextBlock x:Name="AfterMetric" Text="—" FontSize="26" Margin="0,5,0,2"/><TextBlock x:Name="AfterCount" Text="No snapshot loaded" Foreground="{StaticResource Muted}" FontSize="11"/></StackPanel></Border>
+          <Border Background="#19392F" CornerRadius="8" Padding="16"><StackPanel><TextBlock Text="OBSERVED CHANGE" Foreground="#9BD5C0" FontSize="10"/><TextBlock x:Name="DeltaMetric" Text="—" FontSize="26" Margin="0,5,0,2" Foreground="#5DE0B5"/><TextBlock Text="Growth is not proof of a leak" Foreground="#9BD5C0" FontSize="11"/></StackPanel></Border>
+        </UniformGrid>
+        <Border Grid.Row="2" Background="#1B2B3A" Padding="12" CornerRadius="6" Margin="0,0,0,16"><TextBlock x:Name="CaptureNote" Text="Open two .gcdump files to begin, or explore a synthetic demo. Original snapshots are never modified." FontSize="12" Foreground="{StaticResource Muted}"/></Border>
+        <Grid Grid.Row="3"><Grid.ColumnDefinitions><ColumnDefinition Width="1.25*" MinWidth="340"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*" MinWidth="310"/></Grid.ColumnDefinitions>
+          <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Text="Type growth" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+            <DockPanel Grid.Row="1" Margin="0,0,0,10"><CheckBox x:Name="GrowthOnly" Content="Growth only" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Checked="Filter_Changed" Unchecked="Filter_Changed"/><Grid><TextBox x:Name="SearchBox" TextChanged="Filter_Changed" AutomationProperties.Name="Search types or modules" ToolTip="Search type or module name"/><TextBlock Text="Search types or modules…" Margin="10" IsHitTestVisible="False" Foreground="{StaticResource Muted}"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></Grid></DockPanel>
+            <DataGrid Grid.Row="2" x:Name="TypesGrid" SelectionChanged="Type_Selected" AutomationProperties.Name="Type comparison">
+              <DataGrid.Columns><DataGridTextColumn Header="Type" Binding="{Binding Name}" Width="*" MinWidth="180"/><DataGridTextColumn Header="Before" Binding="{Binding BeforeCount,StringFormat=N0}" Width="68"/><DataGridTextColumn Header="Now" Binding="{Binding AfterCount,StringFormat=N0}" Width="68"/><DataGridTextColumn Header="Count Δ" Binding="{Binding CountDelta,StringFormat=+0;-0;0}" Width="74"/><DataGridTextColumn Header="Bytes Δ" Binding="{Binding DeltaSize}" SortMemberPath="ByteDelta" Width="100"/></DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Grid.Row="3" x:Name="RowsLabel" Text="Search by type or module. Select a row to investigate." Foreground="{StaticResource Muted}" FontSize="11" Margin="0,8,0,0"/>
+          </Grid>
+          <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" Background="#2B3D50"/>
+          <Grid Grid.Column="2"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="88"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Text="Retention trail · current snapshot" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12"/>
+            <TextBlock Grid.Row="1" x:Name="SelectedTypeLabel" Text="Select a growing type to see its instances." Foreground="{StaticResource Muted}" Margin="0,0,0,8" MaxHeight="60"/>
+            <ListBox Grid.Row="2" x:Name="InstancesList" SelectionChanged="Instance_Selected" DisplayMemberPath="Label" AutomationProperties.Name="Current instances"/>
+            <DockPanel Grid.Row="3" Margin="0,10,0,8"><Button x:Name="BackButton" Content="← Back" Click="Back_Click" IsEnabled="False" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="10,4"/><TextBlock x:Name="ObjectLabel" Text="Each node ID belongs only to this snapshot." VerticalAlignment="Center" FontSize="12"/></DockPanel>
+            <TabControl Grid.Row="4">
+              <TabItem Header="Path from root"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TextBlock x:Name="PathNote" Text="One shortest observed path. Double-click a node to inspect it." Margin="10" FontSize="11" Foreground="{StaticResource Muted}"/><ListBox Grid.Row="1" x:Name="PathList" DisplayMemberPath="Label" MouseDoubleClick="Reference_DoubleClick"/></Grid></TabItem>
+              <TabItem Header="Incoming"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TextBlock x:Name="IncomingNote" Text="Objects that refer directly to the selected node." Margin="10" FontSize="11" Foreground="{StaticResource Muted}"/><ListBox Grid.Row="1" x:Name="IncomingList" DisplayMemberPath="Label" MouseDoubleClick="Reference_DoubleClick"/></Grid></TabItem>
+              <TabItem Header="Outgoing"><ListBox x:Name="OutgoingList" DisplayMemberPath="Label" MouseDoubleClick="Reference_DoubleClick"/></TabItem>
+            </TabControl>
+            <TextBlock Grid.Row="5" Text="Shallow bytes belong to the object itself. A reference path shows reachability, not exclusive retained size. Field names and reference strength are unavailable." Foreground="{StaticResource Muted}" FontSize="11" Margin="0,10,0,0"/>
+          </Grid>
+        </Grid>
+      </Grid>
+    </Grid>
+    <Border Grid.Row="2" Background="#162331" BorderBrush="#2B3D50" BorderThickness="0,1,0,0" Padding="20,6"><DockPanel><Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" DockPanel.Dock="Right" Visibility="Collapsed" Padding="14,2" Margin="8,0,0,0"/><TextBlock x:Name="StatusText" Text="Ready · v0.1.0 preview" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/></DockPanel></Border>
+  </Grid>
+</Window>
+

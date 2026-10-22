@@ -1,0 +1,7 @@
+<Project>
+  <Target Name="CopyWorker" AfterTargets="Build" Condition="'$(RequiresHeapWorker)' == 'true'">
+    <PropertyGroup><WorkerDirectory>$(MSBuildThisFileDirectory)src/HeapTrail.Worker/bin/$(Configuration)/net10.0/$(RuntimeIdentifier)</WorkerDirectory></PropertyGroup>
+    <ItemGroup><WorkerFiles Include="$(WorkerDirectory)/*" Exclude="$(WorkerDirectory)/*.pdb" /></ItemGroup>
+    <Copy SourceFiles="@(WorkerFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
