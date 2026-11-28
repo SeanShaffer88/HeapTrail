@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RequiresHeapWorker>true</RequiresHeapWorker>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../HeapTrail.Core/HeapTrail.Core.csproj" />
+    <ProjectReference Include="../HeapTrail.Worker/HeapTrail.Worker.csproj" ReferenceOutputAssembly="false" />
+    <Compile Include="../HeapTrail.App/Importer.cs" Link="Importer.cs" />
+  </ItemGroup>
+</Project>

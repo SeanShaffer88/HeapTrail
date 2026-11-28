@@ -81,3 +81,28 @@ This project is unrelated to other software using the name HeapTrail, including 
 
 Bug reports with a minimal reproducer are welcome. Do not upload production heap snapshots or private reports to public issues. Prefer a small synthetic application that reproduces the graph. Keep parser changes covered by real captures and graph tests; preserve the distinction between observations and conclusions. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+
+## Command line for scripts and local AI (unreleased)
+
+Build from source on Windows with the same .NET SDK and package sources as the
+desktop:
+
+```powershell
+dotnet build src/HeapTrail.Cli -c Release -p:RestoreLockedMode=true
+.\src\HeapTrail.Cli\bin\Release\net10.0\HeapTrail.Cli.exe demo --limit 5
+.\src\HeapTrail.Cli\bin\Release\net10.0\HeapTrail.Cli.exe compare baseline.gcdump current.gcdump --limit 20 --filter ViewModel
+```
+
+The command uses the same separate snapshot reader and import limits as the
+desktop. It prints one JSON object with capture totals, sampled-input markers,
+and type count and shallow-byte changes. Type and module names can reveal
+application details; the result does not include snapshot paths, addresses,
+or field values. Snapshot reader messages go to standard error. Exit codes:
+0 success, 1 failed comparison, 2 invalid arguments, 130 canceled. The command
+does not attach to any process or save/change files you provide.
+
+Use `instances capture.gcdump --filter ViewModel --limit 20` to find object
+IDs, then `references capture.gcdump --node 123 --limit 50` to see what points
+to an object, what it points to, and one path from a root. IDs belong only to the
+same capture. The totals indicate when a returned list or path is incomplete.
+No object addresses or field values are included.
