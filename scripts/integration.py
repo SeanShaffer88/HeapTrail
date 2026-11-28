@@ -1,5 +1,6 @@
 """Capture only HeapTrail's own fixture and verify growth/fix. Requires dotnet-gcdump."""
 import argparse
+import json
 import pathlib
 import re
 import subprocess
@@ -18,8 +19,8 @@ def run(args):
     print(result.stdout, end='')
     if result.stderr: print(result.stderr, end='')
     result.check_returncode()
-for project in ['tests/HeapTrail.Fixtures', 'src/HeapTrail.Worker', 'tests/HeapTrail.Tests', 'tests/HeapTrail.ImportTests']:
-    run([a.dotnet, 'build', project, '-c', 'Release'])
+for project in ['tests/HeapTrail.Fixtures', 'src/HeapTrail.Worker', 'tests/HeapTrail.Tests', 'tests/HeapTrail.ImportTests', 'src/HeapTrail.Cli']:
+    run([a.dotnet, 'build', project, '-c', 'Release', '-m:1'])
 fixture = root / 'tests/HeapTrail.Fixtures/bin/Release/net10.0/HeapTrail.Fixtures.dll'
 worker = root / 'src/HeapTrail.Worker/bin/Release/net10.0/HeapTrail.Worker.dll'
 proc = subprocess.Popen([a.dotnet, str(fixture)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags)
@@ -47,6 +48,29 @@ try:
     result = subprocess.run([a.dotnet, str(worker), str(malformed), str(out/'malformed.htgraph')], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode != 0 and not (out/'malformed.htgraph').exists()
     run([a.dotnet, root/'tests/HeapTrail.ImportTests/bin/Release/net10.0/HeapTrail.ImportTests.dll', out/'growth.gcdump', malformed])
+
+    # Exercise the user-facing command, not just the worker and graph classes.
+    cli = root / 'src/HeapTrail.Cli/bin/Release/net10.0/HeapTrail.Cli.exe'
+    args = [str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'growth.gcdump'), '--filter', 'LeakedWindow', '--limit', '5']
+    result = subprocess.run(args, capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
+    actual = json.loads(result.stdout)
+    assert actual['schema_version'] == 1 and not actual['synthetic'], actual
+    assert len(actual['rows']) == 1 and actual['rows'][0]['object_delta'] == 24, actual
+
+    result = subprocess.run([str(cli), 'compare', str(malformed), str(malformed)], capture_output=True, text=True, timeout=30, creationflags=flags)
+    assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, result
+    print('PASS command-line comparison, JSON and malformed-input exit')
+
+    sample = out / 'growth.gcdump'
+    result = subprocess.run([str(cli), 'instances', str(sample), '--filter', 'LeakedWindow', '--limit', '1'], capture_output=True, text=True, check=True, timeout=90, creationflags=flags)
+    instances = json.loads(result.stdout)
+    assert instances['truncated'] and len(instances['rows']) == 1, instances
+    node = instances['rows'][0]
+    result = subprocess.run([str(cli), 'references', str(sample), '--node', str(node['id']), '--limit', '1'], capture_output=True, text=True, check=True, timeout=90, creationflags=flags)
+    refs = json.loads(result.stdout)
+    assert refs['node'] == node and refs['path_length'] >= 1 and 'address' not in refs['node'], refs
+    print('PASS command-line instance and reference inspection')
+
     print('PASS real capture integration and malformed-reader failure')
 finally:
     if proc.poll() is None:

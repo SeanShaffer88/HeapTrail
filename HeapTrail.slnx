@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/HeapTrail.App/HeapTrail.App.csproj" />
+    <Project Path="src/HeapTrail.Cli/HeapTrail.Cli.csproj" />
     <Project Path="src/HeapTrail.Core/HeapTrail.Core.csproj" />
     <Project Path="src/HeapTrail.Worker/HeapTrail.Worker.csproj" />
   </Folder>
