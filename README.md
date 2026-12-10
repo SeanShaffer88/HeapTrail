@@ -2,9 +2,22 @@
 
 **Follow the memory.** A free, open-source Windows desktop workbench for comparing .NET GC snapshots and investigating what keeps objects reachable.
 
+**On this page:** [Start here](#get-started) · [Screenshots](#screenshots) · [Guide](#help-and-reference)
+
+## Get started
+
 [Download the Windows x64 preview](https://github.com/SeanShaffer88/HeapTrail/releases) · [How analysis works](docs/architecture.md) · [Validation and limits](docs/validation.md)
 
 No account, subscription, cloud service, telemetry, or paid tier. MIT licensed.
+
+## Screenshots
+
+![HeapTrail memory snapshot comparison](docs/preview.png)
+
+## Help and reference
+
+<details>
+<summary>Usage and troubleshooting</summary>
 
 ## Start here
 
@@ -51,6 +64,19 @@ Only `.gcdump` input is supported; native heaps, crash dumps and Java/JavaScript
 
 Preview bounds: 256 MiB input, 2 million graph nodes, 20 million edges; the desktop reader is stopped after 3 minutes or observed private memory above 2 GiB. These are rejection limits, not a promise that every graph within them will fit available memory. The UI holds both indexed graphs. It shows the first 200 instances/references and up to 500 path nodes; reports show up to 5,000 type rows. Limits are disclosed in context. Sampled input is flagged and reported as raw graph observations, never silently extrapolated to a full heap.
 
+## Open-source foundation
+
+The reader uses [Microsoft.Diagnostics.Monitoring.EventPipe](https://github.com/dotnet/diagnostics), including its `GCHeapDump`/graph implementation, and transitively [TraceEvent/PerfView](https://github.com/microsoft/perfview). The desktop uses WPF and .NET. HeapTrail's comparison engine, reverse-reference index, UI and session/report workflow are original code.
+
+[dotnet-dumpling](https://github.com/CoreyKaylor/dotnet-dumpling) and [dotnet-heapview](https://github.com/1hub/dotnet-heapview) informed the investigation of existing tools. Their source is not bundled or copied. See [third-party notices](THIRD-PARTY-NOTICES.md) for versions and provenance.
+
+This project is unrelated to other software using the name HeapTrail, including the JVM/Android CLI. Use **HeapTrail for .NET** when referring to this project.
+
+</details>
+
+<details>
+<summary>Build, tests and automation</summary>
+
 ## Build and test
 
 Windows with the .NET 10 SDK (pinned in `global.json`); Python 3 is needed for the integration and packaging scripts.
@@ -69,18 +95,9 @@ The integration script collects **only its own fixture process**. It verifies a 
 
 Packages are locked. `nuget.config` maps the Microsoft monitoring reader and diagnostics client to the official public `dotnet-tools` feed; other packages come from NuGet.org. First restore/publish requires network access. Running the app does not.
 
-## Open-source foundation
-
-The reader uses [Microsoft.Diagnostics.Monitoring.EventPipe](https://github.com/dotnet/diagnostics), including its `GCHeapDump`/graph implementation, and transitively [TraceEvent/PerfView](https://github.com/microsoft/perfview). The desktop uses WPF and .NET. HeapTrail's comparison engine, reverse-reference index, UI and session/report workflow are original code.
-
-[dotnet-dumpling](https://github.com/CoreyKaylor/dotnet-dumpling) and [dotnet-heapview](https://github.com/1hub/dotnet-heapview) informed the investigation of existing tools. Their source is not bundled or copied. See [third-party notices](THIRD-PARTY-NOTICES.md) for versions and provenance.
-
-This project is unrelated to other software using the name HeapTrail, including the JVM/Android CLI. Use **HeapTrail for .NET** when referring to this project.
-
 ## Contributing
 
 Bug reports with a minimal reproducer are welcome. Do not upload production heap snapshots or private reports to public issues. Prefer a small synthetic application that reproduces the graph. Keep parser changes covered by real captures and graph tests; preserve the distinction between observations and conclusions. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
 
 ## Command line for scripts and local AI (unreleased)
 
@@ -106,3 +123,5 @@ IDs, then `references capture.gcdump --node 123 --limit 50` to see what points
 to an object, what it points to, and one path from a root. IDs belong only to the
 same capture. The totals indicate when a returned list or path is incomplete.
 No object addresses or field values are included.
+
+</details>
