@@ -93,6 +93,7 @@ Test("Large synthetic graph indexes within preview memory bounds", () =>
     Assert(g.PathFromRoot(n - 1).Length == n, "Long path must survive indexing");
     Assert(g.IncomingCount(n - 1) == 1, "Incoming index must survive at scale");
     long managed = GC.GetTotalMemory(true);
+    GC.KeepAlive(g); // Keep the measured graph alive until after the collection above.
     Console.WriteLine($"MEASURE large-graph nodes={n:N0} elapsed_s={watch.Elapsed.TotalSeconds:F1} managed_MiB={managed / (1024 * 1024)}");
     Assert(managed < 512L * 1024 * 1024, $"Managed memory {managed:N0} bytes exceeded the 512 MiB expectation for {n:N0} nodes");
 });

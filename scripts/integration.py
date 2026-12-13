@@ -60,7 +60,7 @@ def run(args):
     if result.stderr: print(result.stderr, end='')
     if os.environ.get('GITHUB_ACTIONS'):
         for line in result.stdout.splitlines():
-            if line.startswith(('PASS desktop', 'PASS supervised', 'PASS canceled import', 'MEASURE')):
+            if line.startswith('MEASURE'):
                 print(f'::notice title=HeapTrail validation::{line}', flush=True)
     result.check_returncode()
 
@@ -174,7 +174,7 @@ try:
                             capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
     actual = json.loads(result.stdout)
     assert actual['rows'][0]['object_delta'] == 0, actual
-    note('PASS command-line comparison of growth, fixed and baseline captures')
+    print('PASS command-line comparison of growth, fixed and baseline captures')
 
     # The synthetic demo reports its own nature through the same markers.
     result = subprocess.run([str(cli), 'demo', '--limit', '10'], capture_output=True, text=True, check=True, timeout=60, creationflags=flags)
@@ -182,7 +182,7 @@ try:
     assert actual['synthetic'] is True and actual['sampled'] is False, actual
     assert any('Synthetic demonstration' in warning for warning in actual['warnings']), actual
     assert next(row for row in actual['rows'] if row['type'] == 'Example.WindowViewModel')['object_delta'] == 24, actual
-    note('PASS command-line demo with synthetic markers')
+    print('PASS command-line demo with synthetic markers')
 
     result = subprocess.run([str(cli), 'compare', str(malformed), str(malformed)], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, result
@@ -190,14 +190,14 @@ try:
                     [str(cli), 'references', str(malformed), '--node', '1']):
         result = subprocess.run(command, capture_output=True, text=True, timeout=30, creationflags=flags)
         assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, (command, result.stderr)
-    note('PASS malformed input fails clearly in every command')
+    print('PASS malformed input fails clearly in every command')
 
     # Invalid arguments exit 2 with usage guidance and no partial JSON.
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump')], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 2 and not result.stdout and 'Run HeapTrail.Cli --help' in result.stderr, result
     result = subprocess.run([str(cli), 'instances', str(out/'baseline.gcdump')], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 2 and not result.stdout and 'instances requires --filter TEXT.' in result.stderr, result
-    note('PASS invalid arguments exit with usage guidance')
+    print('PASS invalid arguments exit with usage guidance')
 
     sample = out / 'growth.gcdump'
     result = subprocess.run([str(cli), 'instances', str(sample), '--filter', 'LeakedWindow', '--limit', '1'], capture_output=True, text=True, check=True, timeout=90, creationflags=flags)
@@ -209,7 +209,7 @@ try:
     refs = json.loads(result.stdout)
     assert refs['node'] == node and refs['path_length'] >= 1 and 'address' not in refs['node'], refs
     assert refs['sampled'] is False and refs['warning'], refs
-    note('PASS command-line instance and reference inspection')
+    print('PASS command-line instance and reference inspection')
 
     # A real larger capture: measure the reader before any preview limit is considered.
     proc.stdin.write('large\n'); proc.stdin.flush()
@@ -232,14 +232,14 @@ try:
     assert isinstance(actual['sampled'], bool) and (not actual['sampled'] or actual['warnings']), actual
     top = actual['rows'][0]
     assert 'System.Byte[]' in top['type'] and top['object_delta'] >= 100_000, actual
-    note('PASS large capture import, comparison and partial-result markers')
+    print('PASS large capture import, comparison and partial-result markers')
 
     # A canceled comparison reports cancellation, not a partial JSON result.
     env = dict(os.environ, HEAPTRAIL_TEST_CANCEL='1')
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'growth.gcdump')],
                             capture_output=True, text=True, env=env, timeout=120, creationflags=flags)
     assert result.returncode == 130 and not result.stdout and 'Comparison canceled.' in result.stderr, (result.returncode, result.stderr)
-    note('PASS canceled command-line comparison reports cancellation')
+    print('PASS canceled command-line comparison reports cancellation')
     if hasattr(subprocess, 'CREATE_NEW_PROCESS_GROUP') and hasattr(signal, 'CTRL_C_EVENT'):
         live = subprocess.Popen([str(cli), 'compare', str(out/'baseline.gcdump'), str(large)], cwd=root,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -321,7 +321,7 @@ try:
     else:
         note('SKIP .NET 8 runtime capture: no .NET 8 runtime installed (CI installs one)')
 
-    note('PASS real capture integration, malformed-reader failure and cancellation')
+    print('PASS real capture integration, malformed-reader failure and cancellation')
 finally:
     if proc.poll() is None:
         proc.stdin.write('exit\n'); proc.stdin.flush()
