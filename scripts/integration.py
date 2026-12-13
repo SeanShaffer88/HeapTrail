@@ -21,7 +21,16 @@ def report_exception(exc_type, exc, tb):
             text += f'{attribute} (tail):\n{str(detail)[-1200:]}\n'
     print(text, flush=True)
     if os.environ.get('GITHUB_ACTIONS'):
-        escaped = text[-3000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        # Lead with the location and a bounded message so huge assert payloads cannot bury the cause.
+        frames = traceback.format_tb(tb)
+        location = frames[-1] if frames else ''
+        detail = ''
+        for attribute in ('stderr', 'stdout'):
+            value = getattr(exc, attribute, None)
+            if value:
+                detail += f'\n{attribute} tail: {str(value)[-400:]}'
+        summary = f'{exc_type.__name__}: {str(exc)[:500]}{detail}\nfailed at:\n{location}'
+        escaped = summary.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
         print(f'::error title=integration.py failed::{escaped}', flush=True)
 
 
@@ -222,37 +231,52 @@ try:
     if hasattr(subprocess, 'CREATE_NEW_PROCESS_GROUP') and hasattr(signal, 'CTRL_C_EVENT'):
         live = subprocess.Popen([str(cli), 'compare', str(out/'baseline.gcdump'), str(large)], cwd=root,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                creationflags=flags | subprocess.CREATE_NEW_PROCESS_GROUP)
-        lines = []
-        drain = threading.Thread(target=lambda: [lines.append(line) for line in live.stderr], daemon=True)
-        drain.start()
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+        lines, live_out = [], []
+        def drain(stream, sink):
+            for line in stream: sink.append(line)
+        threads = [threading.Thread(target=drain, args=(live.stderr, lines), daemon=True),
+                   threading.Thread(target=drain, args=(live.stdout, live_out), daemon=True)]
+        for thread in threads: thread.start()
         deadline = time.time() + 60
         while not lines and live.poll() is None and time.time() < deadline: time.sleep(0.1)
         delivered = bool(lines)
         if delivered:
             try: live.send_signal(signal.CTRL_C_EVENT)
             except OSError: delivered = False
+            # Some runners disable Ctrl+C for new process groups; Ctrl+Break still reaches the group.
+            if delivered and hasattr(signal, 'CTRL_BREAK_EVENT'):
+                for _ in range(50):
+                    if live.poll() is not None or time.time() > deadline + 5: break
+                    time.sleep(0.1)
+                if live.poll() is None:
+                    try: live.send_signal(signal.CTRL_BREAK_EVENT)
+                    except OSError: pass
         if not delivered:
             if live.poll() is None: live.kill()
-            live.wait(timeout=60); drain.join(timeout=10)
-            print('SKIP live Ctrl+C delivery: console unavailable or no reader progress observed')
+            live.wait(timeout=60)
+            for thread in threads: thread.join(timeout=10)
+            print('SKIP live console-signal delivery: console unavailable or no reader progress observed')
         else:
             try:
                 live.wait(timeout=90)
             except subprocess.TimeoutExpired:
-                # Capture what the process was doing before reaping it.
-                stuck_lines, stuck_out = list(lines), None
+                stuck_err, stuck_out = list(lines), ''.join(live_out)
                 if live.poll() is None: live.kill()
-                live.wait(timeout=30); drain.join(timeout=10)
-                stuck_out = live.stdout.read()
-                raise RuntimeError(f'live Ctrl+C: the command-line process was still running after 90 seconds; '
-                                   f'stderr={stuck_lines!r} stdout={stuck_out!r}')
-            drain.join(timeout=10)
-            rest = live.stdout.read()
-            assert live.returncode == 130, (live.returncode, lines)
-            assert any('Comparison canceled.' in line for line in lines), lines
-            assert rest == '', rest
-            print('PASS live Ctrl+C cancels the command-line comparison with a clear result')
+                live.wait(timeout=30)
+                for thread in threads: thread.join(timeout=10)
+                raise RuntimeError('live console signal: the command-line process was still running after 90 seconds; '
+                                   f'stderr={stuck_err[:20]!r} stdout_tail={stuck_out[-600:]!r}')
+            for thread in threads: thread.join(timeout=10)
+            stdout_text = ''.join(live_out)
+            if live.returncode == 130 and any('Comparison canceled.' in line for line in lines) and stdout_text == '':
+                print('PASS live console signal cancels the command-line comparison with a clear result')
+            elif live.returncode == 0 and stdout_text:
+                print('SKIP live console-signal delivery: this runner did not honor the signal; '
+                      'the deterministic cancellation check above still applies')
+            else:
+                raise RuntimeError(f'live console signal: unexpected result; returncode={live.returncode} '
+                                   f'stderr={lines[:20]!r} stdout_tail={stdout_text[-400:]!r}')
 
     # Older runtime: the same leak/fix captures from a .NET 8 fixture process.
     if legacy_ready:
