@@ -69,14 +69,14 @@ with tempfile.TemporaryDirectory(prefix='heaptrail-package-', dir=out) as temp:
         assert 'includedFrameworks' in options and 'framework' not in options and 'frameworks' not in options, name
         assert (stage / (name + '.exe')).is_file()
     assert (stage / 'coreclr.dll').is_file() and (stage / 'PresentationFramework.dll').is_file()
-    (stage / 'BUILD.txt').write_text('HeapTrail for .NET 0.1.0 preview\nWindows x64, self-contained\nSource commit: ' + subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root, capture_output=True, text=True).stdout.strip() + '\n', encoding='utf-8')
+    (stage / 'BUILD.txt').write_text('HeapTrail for .NET 0.1.0 preview 2\nWindows x64, self-contained\nSource commit: ' + subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=root, capture_output=True, text=True).stdout.strip() + '\n', encoding='utf-8')
     capture = root / 'artifacts/integration/growth.gcdump'
     if capture.exists():
         run([stage / 'HeapTrail.Worker.exe', capture, temp / 'smoke.htgraph'])
         run([a.dotnet, root/'tests/HeapTrail.Tests/bin/Release/net10.0/HeapTrail.Tests.dll', root/'artifacts/integration/baseline.htgraph', temp/'smoke.htgraph', root/'artifacts/integration/fixed.htgraph'])
     else:
         raise RuntimeError('Run scripts/integration.py first; packaging requires a real fixture smoke test')
-    archive = out / 'HeapTrail-0.1.0-preview.1-win-x64.zip'
+    archive = out / 'HeapTrail-0.1.0-preview.2-win-x64.zip'
     with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         for file in sorted(stage.rglob('*')):
             if file.is_file(): z.write(file, file.relative_to(temp))

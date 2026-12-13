@@ -1,6 +1,6 @@
 # HeapTrail roadmap
 
-[Preview download](https://github.com/SeanShaffer88/HeapTrail/releases/tag/v0.1.0-preview.1) · [Validation and limits](docs/validation.md)
+[Preview download](https://github.com/SeanShaffer88/HeapTrail/releases/tag/v0.1.0-preview.2) · [Validation and limits](docs/validation.md)
 
 The Windows x64 preview compares .NET heap snapshots and shows one path that keeps a selected object in memory. Growth alone does not prove a leak. The command line is available from source but is not in the preview download.
 
