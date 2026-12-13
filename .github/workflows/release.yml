@@ -1,0 +1,58 @@
+name: Cut preview release
+on:
+  push:
+    tags: ['v*-preview.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create, for example v0.1.0-preview.2 (must match the archive name in scripts/package.py)'
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build locked dependencies
+        run: dotnet build HeapTrail.slnx -c Release -p:RestoreLockedMode=true
+      - name: Core tests
+        run: dotnet run --project tests/HeapTrail.Tests -c Release --no-build
+      - name: Install fixture collector
+        run: dotnet tool install dotnet-gcdump --tool-path artifacts/tools --version 10.0.750501
+      - name: Collect own fixture and verify leak/fix
+        run: python scripts/integration.py --gcdump artifacts/tools/dotnet-gcdump.exe --require-legacy
+      - name: Package and smoke test portable app
+        run: python scripts/package.py
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $version = if ($env:TAG.StartsWith('v')) { $env:TAG.Substring(1) } else { $env:TAG }
+          $zip = "artifacts/release/HeapTrail-$version-win-x64.zip"
+          $sha = "$zip.sha256"
+          if (-not (Test-Path $zip)) { throw "Expected $zip — the tag must match the archive name in scripts/package.py" }
+          if (-not (Test-Path $sha)) { throw "Expected $sha — scripts/package.py did not produce a checksum" }
+          $title = "HeapTrail for .NET " + ($version -replace '-', ' ')
+          $existing = @(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          if ($env:TAG -in $existing) {
+            gh release upload $env:TAG $zip $sha --clobber
+          } else {
+            gh release create $env:TAG $zip $sha --target $env:GITHUB_SHA --prerelease --title $title --notes-file RELEASE-NOTES.md
+          }
