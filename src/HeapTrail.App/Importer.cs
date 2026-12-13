@@ -6,6 +6,9 @@ namespace HeapTrail.App;
 
 internal static class Importer
 {
+    // STATUS_CONTROL_C_EXIT (0xC000013A): the reader shared our console and was interrupted by Ctrl+C.
+    private const int ControlCExit = -1073741510;
+
     public static async Task<HeapGraph> Load(string path, IProgress<string> progress, CancellationToken token)
     {
         var temp = Path.Combine(Path.GetTempPath(), "HeapTrail", Guid.NewGuid().ToString("N"));
@@ -46,6 +49,8 @@ internal static class Importer
             }
             await exited; await logs; token.ThrowIfCancellationRequested();
             var error = await errors;
+            // A reader stopped by console cancellation must report cancellation, not a malformed file.
+            if (process.ExitCode == ControlCExit || token.IsCancellationRequested) throw new OperationCanceledException(token);
             if (process.ExitCode != 0) throw new InvalidDataException(string.IsNullOrWhiteSpace(error) ? $"Reader stopped (exit {process.ExitCode}). The snapshot may be malformed or too large." : error.Trim()[..Math.Min(error.Trim().Length, 1500)]);
             progress.Report("Preparing comparison and reference indexes…");
             return await Task.Run(() => GraphFile.Read(output, token), token);

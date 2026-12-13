@@ -43,6 +43,8 @@ if (inspect && !reference && filter is null) return UsageError("instances requir
 
 using var cancel = new CancellationTokenSource();
 Console.CancelKeyPress += Cancel;
+// Deterministic cancellation for scripts/integration.py; no effect unless the variable is set.
+if (Environment.GetEnvironmentVariable("HEAPTRAIL_TEST_CANCEL") == "1") cancel.Cancel();
 try
 {
     var progress = new StderrProgress();
@@ -56,7 +58,7 @@ try
             var path = graph.PathFromRoot(id);
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                schema_version = 1, sampled = graph.Sampled, node = Describe(graph, id),
+                schema_version = 1, sampled = graph.Sampled, warning = graph.Warning, node = Describe(graph, id),
                 incoming_count = graph.IncomingCount(id), outgoing_count = target.Children.Length,
                 incoming = graph.Incoming(id).Take(limit).Select(i => Describe(graph, i)),
                 outgoing = target.Children.Take(limit).Select(i => Describe(graph, i)),
@@ -72,7 +74,7 @@ try
             var page = ids.Take(limit + 1).ToArray();
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                schema_version = 1, sampled = graph.Sampled, truncated = page.Length > limit,
+                schema_version = 1, sampled = graph.Sampled, warning = graph.Warning, truncated = page.Length > limit,
                 rows = page.Take(limit).Select(i => Describe(graph, i))
             }));
         }
@@ -84,7 +86,8 @@ try
         .ToArray();
     var output = new
     {
-        schema_version = 1, synthetic = demo, matching_types = rows.Length,
+        schema_version = 1, synthetic = demo, sampled = before.Sampled || after.Sampled,
+        warnings = Warnings(before, after), matching_types = rows.Length,
         truncated = rows.Length > limit,
         before = Summary(before), after = Summary(after),
         rows = rows.Take(limit).Select(row => new
@@ -117,6 +120,8 @@ static object Describe(HeapGraph graph, int id)
     return new { id, type = type.Name, module = type.Module, shallow_bytes = node.Size, synthetic = node.Synthetic };
 }
 static object Summary(HeapGraph graph) => new { objects = graph.TotalObjects, shallow_bytes = graph.TotalBytes, sampled = graph.Sampled };
+static string[] Warnings(HeapGraph before, HeapGraph after) =>
+    new[] { before.Warning, after.Warning }.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct(StringComparer.Ordinal).ToArray();
 static int UsageError(string message) { Console.Error.WriteLine(message); Console.Error.WriteLine("Run HeapTrail.Cli --help for usage."); return 2; }
 file sealed class StderrProgress : IProgress<string>
 {

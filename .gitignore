@@ -9,3 +9,4 @@ TestResults/
 *.htgraph
 *.user
 *.tmp
+__pycache__/

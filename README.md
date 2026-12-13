@@ -60,9 +60,9 @@ Collection triggers a full GC and can pause the target; use an appropriate devel
 
 This is a **snapshot investigation preview**, not a complete profiler. Growth alone does not prove a leak. Root paths describe reachability in the captured graph, not exclusive retained size. Edge field names, reliable reference-strength classification, allocation call stacks, object field values and cross-snapshot object identity matching are not provided. Some upstream root labels contain static-field names; those are preserved as labels, not inferred edge metadata.
 
-Only `.gcdump` input is supported; native heaps, crash dumps and Java/JavaScript snapshots are outside this release. The Windows x64 package was tested with .NET 10 x64 captures. Older runtime captures, ARM64, x86 and very large heaps have not been validated. No compatibility claim is made for every file another tool calls `.gcdump`.
+Only `.gcdump` input is supported; native heaps, crash dumps and Java/JavaScript snapshots are outside this release. The Windows x64 package was tested with .NET 10 and .NET 8 x64 captures. ARM64, x86, .NET 7 and earlier runtimes and multi-gigabyte heaps have not been validated. No compatibility claim is made for every file another tool calls `.gcdump`.
 
-Preview bounds: 256 MiB input, 2 million graph nodes, 20 million edges; the desktop reader is stopped after 3 minutes or observed private memory above 2 GiB. These are rejection limits, not a promise that every graph within them will fit available memory. The UI holds both indexed graphs. It shows the first 200 instances/references and up to 500 path nodes; reports show up to 5,000 type rows. Limits are disclosed in context. Sampled input is flagged and reported as raw graph observations, never silently extrapolated to a full heap.
+Preview bounds: 256 MiB input, 2 million graph nodes, 20 million edges; the desktop reader is stopped after 3 minutes or observed private memory above 2 GiB. These are rejection limits, not a promise that every graph within them will fit available memory. Measured import time and memory are recorded in [validation](docs/validation.md); no limit has been raised without them. The UI holds both indexed graphs. It shows the first 200 instances/references and up to 500 path nodes; reports show up to 5,000 type rows. Limits are disclosed in context. Sampled input is flagged and reported as raw graph observations, never silently extrapolated to a full heap.
 
 ## Open-source foundation
 
@@ -79,7 +79,7 @@ This project is unrelated to other software using the name HeapTrail, including 
 
 ## Build and test
 
-Windows with the .NET 10 SDK (pinned in `global.json`); Python 3 is needed for the integration and packaging scripts.
+Windows with the .NET 10 SDK (pinned in `global.json`); Python 3 is needed for the integration and packaging scripts. A .NET 8 runtime enables the older-runtime capture check.
 
 ```powershell
 dotnet build HeapTrail.slnx -c Release -p:RestoreLockedMode=true
@@ -91,7 +91,7 @@ python scripts/integration.py --gcdump artifacts/tools/dotnet-gcdump.exe
 python scripts/package.py
 ```
 
-The integration script collects **only its own fixture process**. It verifies a static-event leak growing from 1 to 25 objects, returning to 1 after a fix, and a cache staying at 4 objects. It checks the reader against Microsoft's independent `dotnet-gcdump report` output. CI runs the same tests on Windows. See [validation](docs/validation.md) for the exact scope.
+The integration script collects **only its own fixture process**. It verifies a static-event leak growing from 1 to 25 objects, returning to 1 after a fix, and a cache staying at 4 objects. It runs the same captures through the desktop importer and the command line, checks canceled and malformed imports, measures reader memory on a ~300 MB capture, and repeats the leak/fix check on a .NET 8 runtime (CI installs one; without it the script skips that check). It checks the reader against Microsoft's independent `dotnet-gcdump report` output. CI runs the same tests on Windows. See [validation](docs/validation.md) for the exact scope.
 
 Packages are locked. `nuget.config` maps the Microsoft monitoring reader and diagnostics client to the official public `dotnet-tools` feed; other packages come from NuGet.org. First restore/publish requires network access. Running the app does not.
 
@@ -111,8 +111,8 @@ dotnet build src/HeapTrail.Cli -c Release -p:RestoreLockedMode=true
 ```
 
 The command uses the same separate snapshot reader and import limits as the
-desktop. It prints one JSON object with capture totals, sampled-input markers,
-and type count and shallow-byte changes. Type and module names can reveal
+desktop. It prints one JSON object with capture totals, sampled-input warnings,
+truncation markers, and type count and shallow-byte changes. Type and module names can reveal
 application details; the result does not include snapshot paths, addresses,
 or field values. Snapshot reader messages go to standard error. Exit codes:
 0 success, 1 failed comparison, 2 invalid arguments, 130 canceled. The command

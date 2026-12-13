@@ -69,6 +69,34 @@ Test("Shared child shows alternate retainers without claiming exclusivity", () =
 {
     var g = Graph([new(0,0,0,[1,2],true),new(1,8,1,[3]),new(1,8,2,[3]),new(1,64,3,[])]); Assert(g.IncomingCount(3) == 2); Assert(g.PathFromRoot(3).Length == 3); Assert(g.TotalBytes == 80);
 });
+Test("Sampled graphs keep their partial-heap warning through transport and reports", () =>
+{
+    const string warning = "Sampled source: counts and sizes describe captured nodes, not full-heap estimates.";
+    var g = new HeapGraph([new("Root",""),new("Thing","App")], [new(0,0,0,[1],true),new(1,8,1,[])], 0, "capture", "abc", sampled: true, warning: warning);
+    var file = Path.GetTempFileName();
+    try
+    {
+        GraphFile.Write(file, g); var round = GraphFile.Read(file);
+        Assert(round.Sampled && round.Warning == warning, "Sampled flag or warning lost in transport");
+        var html = Report.Build(round, round, "", null, new(true, true, false));
+        Assert(html.Contains("Sampled input") && html.Contains("not full-heap estimates"), "Report must say results describe only part of a heap");
+    }
+    finally { File.Delete(file); }
+});
+Test("Large synthetic graph indexes within preview memory bounds", () =>
+{
+    const int n = 200_000;
+    var nodes = new HeapNode[n];
+    for (int i = 0; i < n; i++) nodes[i] = new(i == 0 ? 0 : 1, 8, (ulong)i, i == n - 1 ? [] : [i + 1], i == 0);
+    var watch = System.Diagnostics.Stopwatch.StartNew();
+    var g = Graph(nodes);
+    Assert(g.PathFromRoot(n - 1).Length == n, "Long path must survive indexing");
+    Assert(g.IncomingCount(n - 1) == 1, "Incoming index must survive at scale");
+    long managed = GC.GetTotalMemory(true);
+    GC.KeepAlive(g); // Keep the measured graph alive until after the collection above.
+    Console.WriteLine($"MEASURE large-graph nodes={n:N0} elapsed_s={watch.Elapsed.TotalSeconds:F1} managed_MiB={managed / (1024 * 1024)}");
+    Assert(managed < 512L * 1024 * 1024, $"Managed memory {managed:N0} bytes exceeded the 512 MiB expectation for {n:N0} nodes");
+});
 if (args.Length == 3)
 {
     Test("Real captures: leaked windows grow then return to baseline", () =>
