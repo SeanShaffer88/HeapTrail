@@ -37,7 +37,13 @@ public static class Report
         var b = new StringBuilder("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>HeapTrail investigation</title><style>body{font:16px system-ui;max-width:1100px;margin:48px auto;padding:0 24px;color:#17212e;background:#f7f9fc}h1{letter-spacing:-1px}table{border-collapse:collapse;width:100%;background:white}td,th{padding:12px;text-align:left;border-bottom:1px solid #dfe5ed;overflow-wrap:anywhere}aside{background:#e5f3ef;padding:20px;border-radius:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}li{margin:8px}</style><h1>HeapTrail for .NET</h1><p>Local snapshot comparison · ");
         b.Append(DateTimeOffset.UtcNow.ToString("u")).Append("</p><aside>Growth is an observation, not proof of a leak. Counts and shallow bytes describe the captured graph. Node identities are not matched across snapshots.</aside>");
         if (before.Fingerprint == "demonstration" || after.Fingerprint == "demonstration") b.Append("<p><strong>Synthetic demonstration — not a live process capture.</strong></p>");
-        if (before.Sampled || after.Sampled) b.Append("<p><strong>Sampled input: observed counts are not full-heap estimates.</strong></p>");
+        if (before.Sampled || after.Sampled)
+        {
+            b.Append("<p><strong>Sampled input: observed counts are not full-heap estimates.</strong>");
+            string warning = before.Sampled ? before.Warning : after.Warning;
+            if (!string.IsNullOrWhiteSpace(warning)) b.Append(' ').Append(E(warning));
+            b.Append("</p>");
+        }
         b.Append($"<h2>Overview</h2><p>Baseline: {before.TotalObjects:N0} objects / {E(Format.Bytes(before.TotalBytes))}<br>Current: {after.TotalObjects:N0} objects / {E(Format.Bytes(after.TotalBytes))}<br>Change: {E(Format.SignedBytes(after.TotalBytes - before.TotalBytes))}</p>");
         b.Append("<p>Snapshot file paths and file names, object addresses and field values are not added. Included names or notes may contain private details. Capture completeness is not guaranteed.</p>");
         if (options.IncludeTypeNames)

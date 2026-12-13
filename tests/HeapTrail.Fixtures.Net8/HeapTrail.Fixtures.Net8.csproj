@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The same fixture source, compiled for an older runtime to validate older-runtime captures. -->
+    <Compile Include="../HeapTrail.Fixtures/Program.cs" />
+  </ItemGroup>
+</Project>

@@ -1,28 +1,85 @@
 """Capture only HeapTrail's own fixture and verify growth/fix. Requires dotnet-gcdump."""
 import argparse
 import json
+import os
 import pathlib
 import re
+import signal
 import subprocess
+import threading
+import time
 
 p = argparse.ArgumentParser()
 p.add_argument('--dotnet', default='dotnet')
 p.add_argument('--gcdump', default='dotnet-gcdump')
 p.add_argument('--output', default='artifacts/integration')
+p.add_argument('--require-legacy', action='store_true', help='fail instead of skipping when no .NET 8 runtime is installed')
 a = p.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
 out = (root / a.output).resolve()
 out.mkdir(parents=True, exist_ok=True)
 flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, 'CREATE_NO_WINDOW') else 0
 def run(args):
-    result = subprocess.run([str(x) for x in args], cwd=root, capture_output=True, text=True, timeout=180, creationflags=flags)
+    result = subprocess.run([str(x) for x in args], cwd=root, capture_output=True, text=True, timeout=300, creationflags=flags)
     print(result.stdout, end='')
     if result.stderr: print(result.stderr, end='')
     result.check_returncode()
-for project in ['tests/HeapTrail.Fixtures', 'src/HeapTrail.Worker', 'tests/HeapTrail.Tests', 'tests/HeapTrail.ImportTests', 'src/HeapTrail.Cli']:
+
+def peak_private_mib(pid):
+    """Peak private commit of a Windows process in MiB (high-water mark), or None."""
+    if os.name != 'nt': return None
+    import ctypes
+    from ctypes import wintypes
+    class Counters(ctypes.Structure):
+        _fields_ = [
+            ('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD),
+            ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+            ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+            ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+            ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t),
+        ]
+    kernel32, psapi = ctypes.windll.kernel32, ctypes.windll.psapi
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    handle = kernel32.OpenProcess(0x0400 | 0x0010, False, pid)  # QUERY_INFORMATION | VM_READ
+    if not handle: return None
+    try:
+        counters = Counters(); counters.cb = ctypes.sizeof(Counters)
+        if not psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb): return None
+        return counters.PeakPagefileUsage / (1024 * 1024)
+    finally:
+        kernel32.CloseHandle(handle)
+
+def run_measured(args, label):
+    """Run the reader directly and report elapsed time and peak private memory."""
+    args = [str(x) for x in args]
+    started = time.time()
+    process = subprocess.Popen(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags)
+    peak = None
+    while process.poll() is None:
+        sample = peak_private_mib(process.pid)
+        if sample is not None: peak = sample
+        time.sleep(0.1)
+    stdout, stderr = process.communicate()
+    print(stdout, end='')
+    if stderr: print(stderr, end='')
+    if process.returncode != 0: raise subprocess.CalledProcessError(process.returncode, args, stdout, stderr)
+    graph = pathlib.Path(args[-1])
+    graph_bytes = graph.stat().st_size if graph.exists() else 0
+    print(f"MEASURE worker {label}: elapsed_s={time.time() - started:.1f} peak_private_mib={peak if peak is not None else 'unknown'} graph_bytes={graph_bytes}")
+
+for project in ['tests/HeapTrail.Fixtures', 'tests/HeapTrail.Fixtures.Net8', 'src/HeapTrail.Worker', 'tests/HeapTrail.Tests', 'tests/HeapTrail.ImportTests', 'src/HeapTrail.Cli']:
     run([a.dotnet, 'build', project, '-c', 'Release', '-m:1'])
 fixture = root / 'tests/HeapTrail.Fixtures/bin/Release/net10.0/HeapTrail.Fixtures.dll'
+legacy_fixture = root / 'tests/HeapTrail.Fixtures.Net8/bin/Release/net8.0/HeapTrail.Fixtures.Net8.dll'
 worker = root / 'src/HeapTrail.Worker/bin/Release/net10.0/HeapTrail.Worker.dll'
+runtimes = subprocess.run([a.dotnet, '--list-runtimes'], capture_output=True, text=True, check=True, creationflags=flags).stdout
+legacy_ready = re.search(r'(?m)^Microsoft\.NETCore\.App 8\.', runtimes) is not None
+if not legacy_ready and a.require_legacy:
+    raise RuntimeError('No .NET 8 runtime installed but --require-legacy was given')
 proc = subprocess.Popen([a.dotnet, str(fixture)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags)
 try:
     assert proc.stdout.readline().startswith('READY ')
@@ -38,7 +95,7 @@ try:
         assert re.search(r'(?m)^\s+24\s+' + str(expected) + r'\s+HeapTrail\.Fixtures\.LeakedWindow\s', report), report
         assert re.search(r'(?m)^\s+24\s+4\s+HeapTrail\.Fixtures\.CachedEntry\s', report), report
         graph = out / (name + '.htgraph')
-        run([a.dotnet, str(worker), capture, graph])
+        run_measured([a.dotnet, str(worker), capture, graph], name)
         graphs.append(graph)
     tests = root / 'tests/HeapTrail.Tests/bin/Release/net10.0/HeapTrail.Tests.dll'
     run([a.dotnet, tests, *graphs])
@@ -47,7 +104,9 @@ try:
     malformed.write_bytes(b'This is not a heap dump')
     result = subprocess.run([a.dotnet, str(worker), str(malformed), str(out/'malformed.htgraph')], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode != 0 and not (out/'malformed.htgraph').exists()
-    run([a.dotnet, root/'tests/HeapTrail.ImportTests/bin/Release/net10.0/HeapTrail.ImportTests.dll', out/'growth.gcdump', malformed])
+    # The desktop importer runs over the same known leak and fixed captures as the command line.
+    run([a.dotnet, root/'tests/HeapTrail.ImportTests/bin/Release/net10.0/HeapTrail.ImportTests.dll',
+         out/'baseline.gcdump', out/'growth.gcdump', out/'fixed.gcdump', malformed])
 
     # Exercise the user-facing command, not just the worker and graph classes.
     cli = root / 'src/HeapTrail.Cli/bin/Release/net10.0/HeapTrail.Cli.exe'
@@ -56,25 +115,144 @@ try:
     actual = json.loads(result.stdout)
     assert actual['schema_version'] == 1 and not actual['synthetic'], actual
     assert len(actual['rows']) == 1 and actual['rows'][0]['object_delta'] == 24, actual
+    # Non-sampled captures must say so; every capture carries its reader warning.
+    assert actual['sampled'] is False and len(actual['warnings']) == 1 and 'captured graph' in actual['warnings'][0], actual
+
+    # Growth followed by the fix: the same captures the desktop importer just read.
+    result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(out/'fixed.gcdump'), '--limit', '5000'],
+                            capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
+    actual = json.loads(result.stdout)
+    by_type = {row['type']: row for row in actual['rows']}
+    assert by_type['HeapTrail.Fixtures.LeakedWindow']['object_delta'] == -24, actual
+    assert by_type['HeapTrail.Fixtures.CachedEntry']['object_delta'] == 0, actual
+    assert by_type['HeapTrail.Fixtures.CachedEntry']['shallow_byte_delta'] == 0, actual
+    result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'fixed.gcdump'), '--filter', 'LeakedWindow', '--limit', '5'],
+                            capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
+    actual = json.loads(result.stdout)
+    assert actual['rows'][0]['object_delta'] == 0, actual
+    print('PASS command-line comparison of growth, fixed and baseline captures')
+
+    # The synthetic demo reports its own nature through the same markers.
+    result = subprocess.run([str(cli), 'demo', '--limit', '10'], capture_output=True, text=True, check=True, timeout=60, creationflags=flags)
+    actual = json.loads(result.stdout)
+    assert actual['synthetic'] is True and actual['sampled'] is False, actual
+    assert any('Synthetic demonstration' in warning for warning in actual['warnings']), actual
+    assert next(row for row in actual['rows'] if row['type'] == 'Example.WindowViewModel')['object_delta'] == 24, actual
+    print('PASS command-line demo with synthetic markers')
 
     result = subprocess.run([str(cli), 'compare', str(malformed), str(malformed)], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, result
-    print('PASS command-line comparison, JSON and malformed-input exit')
+    for command in ([str(cli), 'instances', str(malformed), '--filter', 'LeakedWindow'],
+                    [str(cli), 'references', str(malformed), '--node', '1']):
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, creationflags=flags)
+        assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, (command, result.stderr)
+    print('PASS malformed input fails clearly in every command')
+
+    # Invalid arguments exit 2 with usage guidance and no partial JSON.
+    result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump')], capture_output=True, text=True, timeout=30, creationflags=flags)
+    assert result.returncode == 2 and not result.stdout and 'Run HeapTrail.Cli --help' in result.stderr, result
+    result = subprocess.run([str(cli), 'instances', str(out/'baseline.gcdump')], capture_output=True, text=True, timeout=30, creationflags=flags)
+    assert result.returncode == 2 and not result.stdout and 'instances requires --filter TEXT.' in result.stderr, result
+    print('PASS invalid arguments exit with usage guidance')
 
     sample = out / 'growth.gcdump'
     result = subprocess.run([str(cli), 'instances', str(sample), '--filter', 'LeakedWindow', '--limit', '1'], capture_output=True, text=True, check=True, timeout=90, creationflags=flags)
     instances = json.loads(result.stdout)
     assert instances['truncated'] and len(instances['rows']) == 1, instances
+    assert instances['sampled'] is False and instances['warning'], instances
     node = instances['rows'][0]
     result = subprocess.run([str(cli), 'references', str(sample), '--node', str(node['id']), '--limit', '1'], capture_output=True, text=True, check=True, timeout=90, creationflags=flags)
     refs = json.loads(result.stdout)
     assert refs['node'] == node and refs['path_length'] >= 1 and 'address' not in refs['node'], refs
+    assert refs['sampled'] is False and refs['warning'], refs
     print('PASS command-line instance and reference inspection')
 
-    print('PASS real capture integration and malformed-reader failure')
+    # A real larger capture: measure the reader before any preview limit is considered.
+    proc.stdin.write('large\n'); proc.stdin.flush()
+    assert proc.stdout.readline().startswith('READY ')
+    large = out / 'large.gcdump'
+    run([a.gcdump, 'collect', '-p', proc.pid, '-o', large, '-t', '120'])
+    assert large.stat().st_size < 268_435_456, 'large capture exceeds the 256 MiB input limit'
+    report = subprocess.run([a.gcdump, 'report', str(large)], capture_output=True, text=True, check=True, timeout=120, creationflags=flags).stdout
+    assert re.search(r'(?m)^\s+\d+\s+\d{6}\s+System\.Byte\[\]', report), 'expected at least 100k System.Byte[] rows in the large report'
+    run_measured([a.dotnet, str(worker), large, out/'large.htgraph'], 'large')
+    started = time.time()
+    result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(large), '--limit', '5'],
+                            capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
+    print(f"MEASURE cli-compare-large: elapsed_s={time.time() - started:.1f}")
+    actual = json.loads(result.stdout)
+    assert actual['after']['objects'] >= 250_000, actual
+    assert actual['truncated'] is True and len(actual['rows']) == 5, actual
+    assert isinstance(actual['sampled'], bool) and (not actual['sampled'] or actual['warnings']), actual
+    top = actual['rows'][0]
+    assert 'System.Byte[]' in top['type'] and top['object_delta'] >= 100_000, actual
+    print('PASS large capture import, comparison and partial-result markers')
+
+    # A canceled comparison reports cancellation, not a partial JSON result.
+    env = dict(os.environ, HEAPTRAIL_TEST_CANCEL='1')
+    result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'growth.gcdump')],
+                            capture_output=True, text=True, env=env, timeout=120, creationflags=flags)
+    assert result.returncode == 130 and not result.stdout and 'Comparison canceled.' in result.stderr, (result.returncode, result.stderr)
+    print('PASS canceled command-line comparison reports cancellation')
+    if hasattr(subprocess, 'CREATE_NEW_PROCESS_GROUP') and hasattr(signal, 'CTRL_C_EVENT'):
+        live = subprocess.Popen([str(cli), 'compare', str(out/'baseline.gcdump'), str(large)], cwd=root,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                creationflags=flags | subprocess.CREATE_NEW_PROCESS_GROUP)
+        lines = []
+        drain = threading.Thread(target=lambda: [lines.append(line) for line in live.stderr], daemon=True)
+        drain.start()
+        deadline = time.time() + 60
+        while not lines and live.poll() is None and time.time() < deadline: time.sleep(0.1)
+        delivered = bool(lines)
+        if delivered:
+            try: live.send_signal(signal.CTRL_C_EVENT)
+            except OSError: delivered = False
+        if not delivered:
+            if live.poll() is None: live.kill()
+            live.wait(timeout=60); drain.join(timeout=10)
+            print('SKIP live Ctrl+C delivery: console unavailable or no reader progress observed')
+        else:
+            live.wait(timeout=180); drain.join(timeout=10)
+            rest = live.stdout.read()
+            assert live.returncode == 130, (live.returncode, lines)
+            assert any('Comparison canceled.' in line for line in lines), lines
+            assert rest == '', rest
+            print('PASS live Ctrl+C cancels the command-line comparison with a clear result')
+
+    # Older runtime: the same leak/fix captures from a .NET 8 fixture process.
+    if legacy_ready:
+        proc2 = subprocess.Popen([a.dotnet, str(legacy_fixture)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags)
+        try:
+            assert proc2.stdout.readline().startswith('READY ')
+            for name, command in [('baseline8', None), ('growth8', 'grow')]:
+                if command:
+                    proc2.stdin.write(command + '\n'); proc2.stdin.flush()
+                    assert proc2.stdout.readline().startswith('READY ')
+                capture = out / (name + '.gcdump')
+                run([a.gcdump, 'collect', '-p', proc2.pid, '-o', capture, '-t', '60'])
+                report = subprocess.run([a.gcdump, 'report', str(capture)], capture_output=True, text=True, check=True, timeout=60, creationflags=flags).stdout
+                expected = 25 if name == 'growth8' else 1
+                assert re.search(r'(?m)^\s+24\s+' + str(expected) + r'\s+HeapTrail\.Fixtures\.LeakedWindow\s', report), report
+                assert re.search(r'(?m)^\s+24\s+4\s+HeapTrail\.Fixtures\.CachedEntry\s', report), report
+            started = time.time()
+            result = subprocess.run([str(cli), 'compare', str(out/'baseline8.gcdump'), str(out/'growth8.gcdump'), '--filter', 'LeakedWindow', '--limit', '5'],
+                                    capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
+            print(f"MEASURE cli-compare-net8: elapsed_s={time.time() - started:.1f}")
+            actual = json.loads(result.stdout)
+            assert actual['schema_version'] == 1 and not actual['synthetic'], actual
+            assert len(actual['rows']) == 1 and actual['rows'][0]['object_delta'] == 24, actual
+            print('PASS .NET 8 runtime capture comparison')
+        finally:
+            if proc2.poll() is None:
+                proc2.stdin.write('exit\n'); proc2.stdin.flush()
+                try: proc2.wait(timeout=10)
+                except subprocess.TimeoutExpired: proc2.kill(); proc2.wait()
+    else:
+        print('SKIP .NET 8 runtime capture: no .NET 8 runtime installed (CI installs one)')
+
+    print('PASS real capture integration, malformed-reader failure and cancellation')
 finally:
     if proc.poll() is None:
         proc.stdin.write('exit\n'); proc.stdin.flush()
         try: proc.wait(timeout=10)
         except subprocess.TimeoutExpired: proc.kill(); proc.wait()
-

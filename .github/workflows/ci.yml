@@ -9,12 +9,15 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -25,7 +28,7 @@ jobs:
       - name: Install fixture collector
         run: dotnet tool install dotnet-gcdump --tool-path artifacts/tools --version 10.0.750501
       - name: Collect own fixture and verify leak/fix
-        run: python scripts/integration.py --gcdump artifacts/tools/dotnet-gcdump.exe
+        run: python scripts/integration.py --gcdump artifacts/tools/dotnet-gcdump.exe --require-legacy
       - name: Package and smoke test portable app
         run: python scripts/package.py
       - name: Upload preview package
@@ -34,4 +37,3 @@ jobs:
           name: HeapTrail-win-x64
           path: artifacts/release/*
           if-no-files-found: error
-

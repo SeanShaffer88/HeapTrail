@@ -76,7 +76,9 @@ public partial class MainWindow : Window
         rows = before != null && after != null ? HeapGraph.Compare(before, after) : [];
         FilterRows();
         bool demo = before?.Fingerprint == "demonstration" || after?.Fingerprint == "demonstration";
-        CaptureNote.Text = demo ? "SYNTHETIC DEMO · An event hub keeps closed window view models reachable. These are illustrative graph fixtures, not captures from your computer." : (before?.Sampled == true || after?.Sampled == true ? "SAMPLED SOURCE · " : "") + "Counts describe captured nodes. Type names + module file names are compared; object identities are not matched. Capture completeness is not guaranteed.";
+        // A sampled capture describes only part of a heap; show the reader's own warning text.
+        string? sampledWarning = before is { Sampled: true } ? before.Warning : after is { Sampled: true } ? after.Warning : null;
+        CaptureNote.Text = demo ? "SYNTHETIC DEMO · An event hub keeps closed window view models reachable. These are illustrative graph fixtures, not captures from your computer." : (sampledWarning is null ? "" : sampledWarning + " ") + "Counts describe captured nodes. Type names + module file names are compared; object identities are not matched. Capture completeness is not guaranteed.";
         SaveSessionButton.IsEnabled = ExportButton.IsEnabled = before != null && after != null && operation == null;
         StatusText.Text = rows.Length > 0 ? $"Ready · {rows.Length:N0} types compared · original snapshots unchanged" : "Open both snapshots to compare, or use Explore a demo.";
     }
