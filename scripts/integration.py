@@ -258,9 +258,7 @@ try:
             except OSError: delivered = False
             # Some runners disable Ctrl+C for new process groups; Ctrl+Break still reaches the group.
             if delivered and hasattr(signal, 'CTRL_BREAK_EVENT'):
-                for _ in range(50):
-                    if live.poll() is not None or time.time() > deadline + 5: break
-                    time.sleep(0.1)
+                time.sleep(0.2)
                 if live.poll() is None:
                     try: live.send_signal(signal.CTRL_BREAK_EVENT)
                     except OSError: pass
