@@ -198,9 +198,8 @@ try:
     assert large.stat().st_size < 268_435_456, 'large capture exceeds the 256 MiB input limit'
     report = subprocess.run([a.gcdump, 'report', str(large)], capture_output=True, text=True, check=True, timeout=120, creationflags=flags).stdout
     byte_rows = '\n'.join(line for line in report.splitlines() if 'Byte' in line)[:1200]
-    report_head = '\n'.join(report.splitlines()[:8])[:600]
-    assert re.search(r'(?m)^\s+\d+\s+\d{6}\s+System\.Byte\[\]', report), \
-        f'expected at least 100k System.Byte[] rows in the large report; Byte rows: [{byte_rows}] report head: [{report_head}]'
+    assert re.search(r'(?m)^\s+[\d,]+\s+\d{1,3}(?:,\d{3})+\s+System\.Byte\[\]', report), \
+        f'expected at least 100k System.Byte[] rows in the large report; Byte rows: [{byte_rows}]'
     run_measured([a.dotnet, str(worker), large, out/'large.htgraph'], 'large')
     started = time.time()
     result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(large), '--limit', '5'],
