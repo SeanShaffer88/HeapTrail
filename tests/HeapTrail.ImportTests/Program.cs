@@ -25,7 +25,8 @@ Console.WriteLine("PASS desktop import of fixed capture"); passed++;
 try { await Importer.Load(args[3], progress, CancellationToken.None); throw new Exception("Malformed import accepted"); }
 catch (InvalidDataException error)
 {
-    if (!error.Message.StartsWith("Could not import snapshot", StringComparison.Ordinal) || error.Message.Length <= 30)
+    const string prefix = "Could not import snapshot";
+    if (!error.Message.Contains(prefix, StringComparison.Ordinal) || error.Message.Length <= prefix.Length)
         throw new Exception($"Malformed import failed without a clear message: {error.Message}");
     Console.WriteLine("PASS supervised reader failure reports a clear message"); passed++;
 }

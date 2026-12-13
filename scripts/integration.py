@@ -6,8 +6,26 @@ import pathlib
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
+import traceback
+
+
+def report_exception(exc_type, exc, tb):
+    """Print full detail locally and as a GitHub annotation when running in Actions."""
+    text = ''.join(traceback.format_exception(exc_type, exc, tb))
+    for attribute in ('stdout', 'stderr'):
+        detail = getattr(exc, attribute, None)
+        if detail:
+            text += f'{attribute} (tail):\n{str(detail)[-1200:]}\n'
+    print(text, flush=True)
+    if os.environ.get('GITHUB_ACTIONS'):
+        escaped = text[-3000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f'::error title=integration.py failed::{escaped}', flush=True)
+
+
+sys.excepthook = report_exception
 
 p = argparse.ArgumentParser()
 p.add_argument('--dotnet', default='dotnet')
@@ -60,7 +78,10 @@ def run_measured(args, label):
     process = subprocess.Popen(args, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=flags)
     peak = None
     while process.poll() is None:
-        sample = peak_private_mib(process.pid)
+        try:
+            sample = peak_private_mib(process.pid)
+        except Exception:
+            sample = None  # Measurement must never break the import itself.
         if sample is not None: peak = sample
         time.sleep(0.1)
     stdout, stderr = process.communicate()
@@ -119,13 +140,13 @@ try:
     assert actual['sampled'] is False and len(actual['warnings']) == 1 and 'captured graph' in actual['warnings'][0], actual
 
     # Growth followed by the fix: the same captures the desktop importer just read.
-    result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(out/'fixed.gcdump'), '--limit', '5000'],
-                            capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
-    actual = json.loads(result.stdout)
-    by_type = {row['type']: row for row in actual['rows']}
-    assert by_type['HeapTrail.Fixtures.LeakedWindow']['object_delta'] == -24, actual
-    assert by_type['HeapTrail.Fixtures.CachedEntry']['object_delta'] == 0, actual
-    assert by_type['HeapTrail.Fixtures.CachedEntry']['shallow_byte_delta'] == 0, actual
+    for filter_text, expected_delta in (('LeakedWindow', -24), ('CachedEntry', 0)):
+        result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(out/'fixed.gcdump'), '--filter', filter_text, '--limit', '5'],
+                                capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
+        actual = json.loads(result.stdout)
+        assert len(actual['rows']) == 1 and actual['rows'][0]['object_delta'] == expected_delta, actual
+        if filter_text == 'CachedEntry':
+            assert actual['rows'][0]['shallow_byte_delta'] == 0, actual
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'fixed.gcdump'), '--filter', 'LeakedWindow', '--limit', '5'],
                             capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
     actual = json.loads(result.stdout)
