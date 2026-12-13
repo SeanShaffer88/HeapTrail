@@ -144,9 +144,11 @@ try:
         result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(out/'fixed.gcdump'), '--filter', filter_text, '--limit', '5'],
                                 capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
         actual = json.loads(result.stdout)
-        assert len(actual['rows']) == 1 and actual['rows'][0]['object_delta'] == expected_delta, actual
+        # Filters are substring matches; assert the exact type row (CachedEntry also matches CachedEntry[]).
+        row = next((row for row in actual['rows'] if row['type'] == filter_text), None)
+        assert row is not None and row['object_delta'] == expected_delta, actual
         if filter_text == 'CachedEntry':
-            assert actual['rows'][0]['shallow_byte_delta'] == 0, actual
+            assert row['shallow_byte_delta'] == 0, actual
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'fixed.gcdump'), '--filter', 'LeakedWindow', '--limit', '5'],
                             capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
     actual = json.loads(result.stdout)
