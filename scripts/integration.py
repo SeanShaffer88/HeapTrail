@@ -140,14 +140,14 @@ try:
     assert actual['sampled'] is False and len(actual['warnings']) == 1 and 'captured graph' in actual['warnings'][0], actual
 
     # Growth followed by the fix: the same captures the desktop importer just read.
-    for filter_text, expected_delta in (('LeakedWindow', -24), ('CachedEntry', 0)):
-        result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(out/'fixed.gcdump'), '--filter', filter_text, '--limit', '5'],
+    for type_name, expected_delta in (('HeapTrail.Fixtures.LeakedWindow', -24), ('HeapTrail.Fixtures.CachedEntry', 0)):
+        result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(out/'fixed.gcdump'), '--filter', type_name, '--limit', '5'],
                                 capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
         actual = json.loads(result.stdout)
         # Filters are substring matches; assert the exact type row (CachedEntry also matches CachedEntry[]).
-        row = next((row for row in actual['rows'] if row['type'] == filter_text), None)
+        row = next((row for row in actual['rows'] if row['type'] == type_name), None)
         assert row is not None and row['object_delta'] == expected_delta, actual
-        if filter_text == 'CachedEntry':
+        if type_name.endswith('CachedEntry'):
             assert row['shallow_byte_delta'] == 0, actual
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'fixed.gcdump'), '--filter', 'LeakedWindow', '--limit', '5'],
                             capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
