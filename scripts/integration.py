@@ -237,7 +237,17 @@ try:
             live.wait(timeout=60); drain.join(timeout=10)
             print('SKIP live Ctrl+C delivery: console unavailable or no reader progress observed')
         else:
-            live.wait(timeout=180); drain.join(timeout=10)
+            try:
+                live.wait(timeout=90)
+            except subprocess.TimeoutExpired:
+                # Capture what the process was doing before reaping it.
+                stuck_lines, stuck_out = list(lines), None
+                if live.poll() is None: live.kill()
+                live.wait(timeout=30); drain.join(timeout=10)
+                stuck_out = live.stdout.read()
+                raise RuntimeError(f'live Ctrl+C: the command-line process was still running after 90 seconds; '
+                                   f'stderr={stuck_lines!r} stdout={stuck_out!r}')
+            drain.join(timeout=10)
             rest = live.stdout.read()
             assert live.returncode == 130, (live.returncode, lines)
             assert any('Comparison canceled.' in line for line in lines), lines
