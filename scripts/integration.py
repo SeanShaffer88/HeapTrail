@@ -36,6 +36,14 @@ def report_exception(exc_type, exc, tb):
 
 sys.excepthook = report_exception
 
+
+def note(line):
+    """Record a validation result in the log and, on Actions, as an annotation."""
+    print(line, flush=True)
+    if os.environ.get('GITHUB_ACTIONS'):
+        print(f'::notice title=HeapTrail validation::{line}', flush=True)
+
+
 p = argparse.ArgumentParser()
 p.add_argument('--dotnet', default='dotnet')
 p.add_argument('--gcdump', default='dotnet-gcdump')
@@ -50,6 +58,10 @@ def run(args):
     result = subprocess.run([str(x) for x in args], cwd=root, capture_output=True, text=True, timeout=300, creationflags=flags)
     print(result.stdout, end='')
     if result.stderr: print(result.stderr, end='')
+    if os.environ.get('GITHUB_ACTIONS'):
+        for line in result.stdout.splitlines():
+            if line.startswith(('PASS desktop', 'PASS supervised', 'PASS canceled import', 'MEASURE')):
+                print(f'::notice title=HeapTrail validation::{line}', flush=True)
     result.check_returncode()
 
 def peak_private_mib(pid):
@@ -99,7 +111,7 @@ def run_measured(args, label):
     if process.returncode != 0: raise subprocess.CalledProcessError(process.returncode, args, stdout, stderr)
     graph = pathlib.Path(args[-1])
     graph_bytes = graph.stat().st_size if graph.exists() else 0
-    print(f"MEASURE worker {label}: elapsed_s={time.time() - started:.1f} peak_private_mib={peak if peak is not None else 'unknown'} graph_bytes={graph_bytes}")
+    note(f"MEASURE worker {label}: elapsed_s={time.time() - started:.1f} peak_private_mib={peak if peak is not None else 'unknown'} graph_bytes={graph_bytes}")
 
 for project in ['tests/HeapTrail.Fixtures', 'tests/HeapTrail.Fixtures.Net8', 'src/HeapTrail.Worker', 'tests/HeapTrail.Tests', 'tests/HeapTrail.ImportTests', 'src/HeapTrail.Cli']:
     run([a.dotnet, 'build', project, '-c', 'Release', '-m:1'])
@@ -162,7 +174,7 @@ try:
                             capture_output=True, text=True, check=True, timeout=180, creationflags=flags)
     actual = json.loads(result.stdout)
     assert actual['rows'][0]['object_delta'] == 0, actual
-    print('PASS command-line comparison of growth, fixed and baseline captures')
+    note('PASS command-line comparison of growth, fixed and baseline captures')
 
     # The synthetic demo reports its own nature through the same markers.
     result = subprocess.run([str(cli), 'demo', '--limit', '10'], capture_output=True, text=True, check=True, timeout=60, creationflags=flags)
@@ -170,7 +182,7 @@ try:
     assert actual['synthetic'] is True and actual['sampled'] is False, actual
     assert any('Synthetic demonstration' in warning for warning in actual['warnings']), actual
     assert next(row for row in actual['rows'] if row['type'] == 'Example.WindowViewModel')['object_delta'] == 24, actual
-    print('PASS command-line demo with synthetic markers')
+    note('PASS command-line demo with synthetic markers')
 
     result = subprocess.run([str(cli), 'compare', str(malformed), str(malformed)], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, result
@@ -178,14 +190,14 @@ try:
                     [str(cli), 'references', str(malformed), '--node', '1']):
         result = subprocess.run(command, capture_output=True, text=True, timeout=30, creationflags=flags)
         assert result.returncode == 1 and not result.stdout and 'Could not import snapshot' in result.stderr, (command, result.stderr)
-    print('PASS malformed input fails clearly in every command')
+    note('PASS malformed input fails clearly in every command')
 
     # Invalid arguments exit 2 with usage guidance and no partial JSON.
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump')], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 2 and not result.stdout and 'Run HeapTrail.Cli --help' in result.stderr, result
     result = subprocess.run([str(cli), 'instances', str(out/'baseline.gcdump')], capture_output=True, text=True, timeout=30, creationflags=flags)
     assert result.returncode == 2 and not result.stdout and 'instances requires --filter TEXT.' in result.stderr, result
-    print('PASS invalid arguments exit with usage guidance')
+    note('PASS invalid arguments exit with usage guidance')
 
     sample = out / 'growth.gcdump'
     result = subprocess.run([str(cli), 'instances', str(sample), '--filter', 'LeakedWindow', '--limit', '1'], capture_output=True, text=True, check=True, timeout=90, creationflags=flags)
@@ -197,7 +209,7 @@ try:
     refs = json.loads(result.stdout)
     assert refs['node'] == node and refs['path_length'] >= 1 and 'address' not in refs['node'], refs
     assert refs['sampled'] is False and refs['warning'], refs
-    print('PASS command-line instance and reference inspection')
+    note('PASS command-line instance and reference inspection')
 
     # A real larger capture: measure the reader before any preview limit is considered.
     proc.stdin.write('large\n'); proc.stdin.flush()
@@ -213,21 +225,21 @@ try:
     started = time.time()
     result = subprocess.run([str(cli), 'compare', str(out/'growth.gcdump'), str(large), '--limit', '5'],
                             capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
-    print(f"MEASURE cli-compare-large: elapsed_s={time.time() - started:.1f}")
+    note(f"MEASURE cli-compare-large: elapsed_s={time.time() - started:.1f}")
     actual = json.loads(result.stdout)
     assert actual['after']['objects'] >= 250_000, actual
     assert actual['truncated'] is True and len(actual['rows']) == 5, actual
     assert isinstance(actual['sampled'], bool) and (not actual['sampled'] or actual['warnings']), actual
     top = actual['rows'][0]
     assert 'System.Byte[]' in top['type'] and top['object_delta'] >= 100_000, actual
-    print('PASS large capture import, comparison and partial-result markers')
+    note('PASS large capture import, comparison and partial-result markers')
 
     # A canceled comparison reports cancellation, not a partial JSON result.
     env = dict(os.environ, HEAPTRAIL_TEST_CANCEL='1')
     result = subprocess.run([str(cli), 'compare', str(out/'baseline.gcdump'), str(out/'growth.gcdump')],
                             capture_output=True, text=True, env=env, timeout=120, creationflags=flags)
     assert result.returncode == 130 and not result.stdout and 'Comparison canceled.' in result.stderr, (result.returncode, result.stderr)
-    print('PASS canceled command-line comparison reports cancellation')
+    note('PASS canceled command-line comparison reports cancellation')
     if hasattr(subprocess, 'CREATE_NEW_PROCESS_GROUP') and hasattr(signal, 'CTRL_C_EVENT'):
         live = subprocess.Popen([str(cli), 'compare', str(out/'baseline.gcdump'), str(large)], cwd=root,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -256,7 +268,7 @@ try:
             if live.poll() is None: live.kill()
             live.wait(timeout=60)
             for thread in threads: thread.join(timeout=10)
-            print('SKIP live console-signal delivery: console unavailable or no reader progress observed')
+            note('SKIP live console-signal delivery: console unavailable or no reader progress observed')
         else:
             try:
                 live.wait(timeout=90)
@@ -270,9 +282,9 @@ try:
             for thread in threads: thread.join(timeout=10)
             stdout_text = ''.join(live_out)
             if live.returncode == 130 and any('Comparison canceled.' in line for line in lines) and stdout_text == '':
-                print('PASS live console signal cancels the command-line comparison with a clear result')
+                note('PASS live console signal cancels the command-line comparison with a clear result')
             elif live.returncode == 0 and stdout_text:
-                print('SKIP live console-signal delivery: this runner did not honor the signal; '
+                note('SKIP live console-signal delivery: this runner did not honor the signal; '
                       'the deterministic cancellation check above still applies')
             else:
                 raise RuntimeError(f'live console signal: unexpected result; returncode={live.returncode} '
@@ -296,20 +308,20 @@ try:
             started = time.time()
             result = subprocess.run([str(cli), 'compare', str(out/'baseline8.gcdump'), str(out/'growth8.gcdump'), '--filter', 'LeakedWindow', '--limit', '5'],
                                     capture_output=True, text=True, check=True, timeout=300, creationflags=flags)
-            print(f"MEASURE cli-compare-net8: elapsed_s={time.time() - started:.1f}")
+            note(f"MEASURE cli-compare-net8: elapsed_s={time.time() - started:.1f}")
             actual = json.loads(result.stdout)
             assert actual['schema_version'] == 1 and not actual['synthetic'], actual
             assert len(actual['rows']) == 1 and actual['rows'][0]['object_delta'] == 24, actual
-            print('PASS .NET 8 runtime capture comparison')
+            note('PASS .NET 8 runtime capture comparison')
         finally:
             if proc2.poll() is None:
                 proc2.stdin.write('exit\n'); proc2.stdin.flush()
                 try: proc2.wait(timeout=10)
                 except subprocess.TimeoutExpired: proc2.kill(); proc2.wait()
     else:
-        print('SKIP .NET 8 runtime capture: no .NET 8 runtime installed (CI installs one)')
+        note('SKIP .NET 8 runtime capture: no .NET 8 runtime installed (CI installs one)')
 
-    print('PASS real capture integration, malformed-reader failure and cancellation')
+    note('PASS real capture integration, malformed-reader failure and cancellation')
 finally:
     if proc.poll() is None:
         proc.stdin.write('exit\n'); proc.stdin.flush()
