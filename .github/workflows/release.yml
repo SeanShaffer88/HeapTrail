@@ -49,7 +49,7 @@ jobs:
           $sha = "$zip.sha256"
           if (-not (Test-Path $zip)) { throw "Expected $zip — the tag must match the archive name in scripts/package.py" }
           if (-not (Test-Path $sha)) { throw "Expected $sha — scripts/package.py did not produce a checksum" }
-          $title = "HeapTrail for .NET " + ($version -replace '-', ' ')
+          $title = "HeapTrail for .NET " + ($version -replace '-preview\.', ' preview ')
           $existing = @(gh release list --limit 100 --json tagName --jq '.[].tagName')
           if ($env:TAG -in $existing) {
             gh release upload $env:TAG $zip $sha --clobber
